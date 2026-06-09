@@ -89,7 +89,7 @@ def do_train_stage1(cfg,
             loss_meter.update(loss.item(), vids.shape[0])
 
             torch.cuda.synchronize()
-            if (i + 1) % log_period == 0:
+            if (i + 1) % log_period == 0 or (i + 1) == i_ter:
                 logger.info("Epoch[{}] Iteration[{}/{}] Loss: {:.3f}, Base Lr: {:.2e}"
                             .format(epoch, (i + 1), len(train_loader_stage1),
                                     loss_meter.avg, scheduler._get_lr(epoch)[0]))

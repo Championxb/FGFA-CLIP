@@ -1,3 +1,61 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+.pytest_cache/
+.tox/
+coverage.xml
+
+# IDEs and editors
+.idea/
+.vscode/
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Logs and databases
+*.log
+*.sqlite3
+
+# Model weights and checkpoints
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+vifi_weight.pth
+
+# Ignore downloaded PyTorch weights in download directories
+download/*.pt
+**/download/*.pt
+
+# Output and temporary folders
+output/
+log/
+logs/
+tmp/
+temp/
+
+# OS files
+.DS_Store
 /config/__pycache__
 /datasets/__pycache__
 /loss/__pycache__

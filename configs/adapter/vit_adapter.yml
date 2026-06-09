@@ -77,6 +77,6 @@ TEST:
   DISTANCE: 'cosine'
 
 DATASETS:
-  NAMES: ('lsvid')
-  ROOT_DIR: ('/home/Newdisk/luowenlong/Datasets/LS-VID/')
+  NAMES: ('mars')
+  ROOT_DIR: ('/DATACENTER1/chongyang.xiang/data/reid/mars')
 OUTPUT_DIR: 'output/cross_attn/ls/alpha/256'

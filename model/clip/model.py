@@ -367,10 +367,11 @@ class TEMPORAL_BLOCK_V2(nn.Module):
 
 
 class TEMPORAL_BLOCK(nn.Module):
-    def __init__(self, d_model: int, n_head: int, attn_mask: torch.Tensor = None, droppath=0., T=0, ):
+    def __init__(self, d_model: int, n_head: int, lstm_hidden_size: int, attn_mask: torch.Tensor = None, droppath=0., T=0, ):
         super().__init__()
         self.T = T
         self.temporal_attn = nn.MultiheadAttention(d_model, n_head)
+        self.lstm = nn.LSTM(d_model, lstm_hidden_size, batch_first=True)
         self.attn_mask = attn_mask
 
     def do_temporal_attn(self, x: torch.Tensor):
@@ -378,10 +379,15 @@ class TEMPORAL_BLOCK(nn.Module):
         return self.temporal_attn(x, x, x, need_weights=False, attn_mask=self.attn_mask)[0]
 
     def forward(self, x):
-        l, bt, d = x.size()
-        x = einops.rearrange(x, 'l (b t) d -> t (b l) d', t=self.T)
+        l, bt, d = x.size()# 获取输入数据的维度
+        x = einops.rearrange(x, 'l (b t) d -> t (b l) d', t=self.T)# 重排维度 (l -> t)
+        # 多头自注意力
         x = self.do_temporal_attn(x)
-        x = einops.rearrange(x, 't (b l) d -> l (b t) d', l=l)
+
+        # LSTM部分：LSTM会处理时序依赖性
+        x, _ = self.lstm(x)  # LSTM (seq_len, batch_size, hidden_size)
+
+        x = einops.rearrange(x, 't (b l) d -> l (b t) d', l=l)# 重排维度回原状
         return x
 
 # Video Set-Level-Adapter
@@ -409,7 +415,7 @@ class ResidualAttentionBlock_DAT_CROSS_ATTENTION(nn.Module):
         ]))
         self.dat_cross = nn.Sequential(OrderedDict([  # inter-frame cross-attention adapter
             ("down", nn.Linear(d_model, self.alph)),
-            ("temporal_block", TEMPORAL_BLOCK(self.alph, self.alph // 64, attn_mask, T=seq_len)),
+            ("temporal_block", TEMPORAL_BLOCK(self.alph, self.alph // 64,256, attn_mask, T=seq_len)),
             ("up", nn.Linear(self.alph, d_model))
         ]))
         self.ln_2 = LayerNorm(d_model)
@@ -772,7 +778,6 @@ def convert_weights(model: nn.Module):
 
     model.apply(_convert_weights_to_fp16)
 
-
 def build_model(state_dict: dict, h_resolution: int, w_resolution: int, vision_stride_size: int, seq_len=4, dat_type='dat'):
     vit = "visual.proj" in state_dict
 
@@ -797,7 +802,7 @@ def build_model(state_dict: dict, h_resolution: int, w_resolution: int, vision_s
     transformer_width = state_dict["ln_final.weight"].shape[0]
     transformer_heads = transformer_width // 64
     transformer_layers = len(set(k.split(".")[2] for k in state_dict if k.startswith(f"transformer.resblocks")))
-
+    
     model = CLIP(
         embed_dim,
         image_resolution, vision_layers, vision_width, vision_patch_size, vision_stride_size,
@@ -818,6 +823,108 @@ def build_model(state_dict: dict, h_resolution: int, w_resolution: int, vision_s
 
     model.load_state_dict(state_dict, strict=False)
     return model.eval()
+
+def build_model1(state_dict: dict, h_resolution: int, w_resolution: int, vision_stride_size: int, seq_len=4, dat_type='dat'):
+    vit = "visual.proj" in state_dict
+    if vit:
+        vision_width = state_dict["visual.conv1.weight"].shape[0]
+        vision_layers = len([k for k in state_dict.keys() if k.startswith("visual.") and k.endswith(".attn.in_proj_weight")])
+        # vision_layers = 12
+        # print(f"Detected vision layers11111111111111111: {vision_layers}")
+        vision_patch_size = state_dict["visual.conv1.weight"].shape[-1]
+        grid_size = round((state_dict["visual.positional_embedding"].shape[0] - 1) ** 0.5)
+        image_resolution = vision_patch_size * grid_size
+    else: #RN50
+        counts: list = [len(set(k.split(".")[2] for k in state_dict if k.startswith(f"visual.layer{b}"))) for b in [1, 2, 3, 4]]
+        vision_layers = tuple(counts)
+        vision_width = state_dict["visual.layer1.0.conv1.weight"].shape[0]
+        output_width = round((state_dict["visual.attnpool.positional_embedding"].shape[0] - 1) ** 0.5)
+        vision_patch_size = None
+        assert output_width ** 2 + 1 == state_dict["visual.attnpool.positional_embedding"].shape[0]
+        image_resolution = output_width * 32
+
+    embed_dim = state_dict["text_projection"].shape[1]
+
+    # [cite_start]FG-CLIP 的核心特征：Context Length 为 248 [cite: 131]
+    
+    orig_context_length = state_dict["positional_embedding"].shape[0] # 原始权重长度
+    target_context_length = 248 # FG-CLIP 目标长度
+
+    # 情况 A: 如果加载的是标准 CLIP (77)，我们需要插值扩展到 248
+    if orig_context_length == 77:
+        print(f"Extending context length from {orig_context_length} to {target_context_length} (FG-CLIP Style)...")
+        state_dict["positional_embedding"] = resize_text_pos_embed(state_dict["positional_embedding"], target_context_length)
+        context_length = target_context_length
+    # 情况 B: 如果加载的已经是 FG-CLIP 权重 (248)，直接使用
+    else:
+        context_length = orig_context_length
+
+    vocab_size = state_dict["token_embedding.weight"].shape[0]
+    transformer_width = state_dict["ln_final.weight"].shape[0]
+    transformer_heads = transformer_width // 64
+    transformer_layers = len(set(k.split(".")[2] for k in state_dict if k.startswith(f"transformer.resblocks")))
+
+    model = CLIP(
+        embed_dim,
+        image_resolution, vision_layers, vision_width, vision_patch_size, vision_stride_size,
+        context_length, # 这里传入的是更新后的长度 (248)
+        vocab_size, transformer_width, transformer_heads, transformer_layers,
+        h_resolution, w_resolution, seq_len, dat_type
+    )
+    if vit:
+        state_dict["visual.positional_embedding"] = resize_pos_embed(state_dict["visual.positional_embedding"], model.visual.positional_embedding, h_resolution, w_resolution)
+    else: #RN50
+        state_dict["visual.attnpool.positional_embedding"] = resize_pos_embed(state_dict["visual.attnpool.positional_embedding"], model.visual.attnpool.positional_embedding, h_resolution, w_resolution)
+    
+    # ... (清理不需要的 key) ...
+    for key in ["input_resolution", "context_length", "vocab_size"]:
+        if key in state_dict:
+            del state_dict[key]
+            
+    convert_weights(model)
+    # 加载权重
+    # strict=False 很重要，因为我们可能修改了位置编码的尺寸
+    # msg = model.load_state_dict(state_dict, strict=False) 
+    # print(f"Model loaded with msg: {msg}")
+    model.load_state_dict(state_dict, strict=False)
+    
+    return model.eval()
+
+def resize_text_pos_embed(pos_embed, new_len=248):
+    """
+    [cite_start]FG-CLIP 核心逻辑：对文本位置编码进行插值 [cite: 130, 131]
+    保留前20个token，对后面的进行线性插值。
+    Args:
+        pos_embed: (77, embed_dim)
+        new_len: 248
+    Returns:
+        new_pos_embed: (248, embed_dim)
+    """
+    if pos_embed.shape[0] == new_len:
+        return pos_embed
+        
+    # 1. 分离
+    # FG-CLIP 策略：前20个（特殊token+短语）保持不变
+    keep_embed = pos_embed[:20, :] 
+    rest_embed = pos_embed[20:, :]
+    
+    # 2. 插值
+    # 调整维度以适配 interpolate: (1, Channel, Length) -> (1, Dim, Length)
+    # interpolate 需要输入的最后一维是 Length，所以要 permute
+    rest_embed = rest_embed.unsqueeze(0).permute(0, 2, 1) 
+    
+    target_rest_len = new_len - 20
+    
+    # 使用线性插值
+    new_rest_embed = F.interpolate(rest_embed, size=target_rest_len, mode='linear', align_corners=False)
+    
+    # 恢复维度: (1, Dim, Length) -> (Length, Dim)
+    new_rest_embed = new_rest_embed.permute(0, 2, 1).squeeze(0)
+    
+    # 3. 拼接
+    new_pos_embed = torch.cat([keep_embed, new_rest_embed], dim=0)
+    
+    return new_pos_embed
 
 import math
 def resize_pos_embed(posemb, posemb_new, hight, width):

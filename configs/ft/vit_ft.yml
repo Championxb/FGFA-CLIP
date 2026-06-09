@@ -10,8 +10,9 @@ MODEL:
   I2T_LOSS_WEIGHT : 1.0 # i2t_ce_loss
   I2T_WEIGHT: 1.0 # i2t_loss
   T2I_WEIGHT: 1.0 # t2i_loss
-  VIFI_WEIGHT : '/home/Newdisk/luowenlong/Projects/ViFi-weight/vifi_weight.pth'
-  USE_VIFI_WEIGHT : True
+  # VIFI_WEIGHT : '/home/Newdisk/luowenlong/Projects/ViFi-weight/vifi_weight.pth'
+  VIFI_WEIGHT: '/home/xianbin.cheng/code/VSLA-CLIP/vifi_weight.pth'
+  USE_VIFI_WEIGHT : False
   PBP_CAMERA: False
   USE_ADAPTER: False
 
@@ -28,7 +29,7 @@ DATALOADER:
   SAMPLER: 'softmax_triplet'
   NUM_INSTANCE: 4
   NUM_WORKERS: 8
-  SEQ_LEN: 8
+  SEQ_LEN: 8 
 
 SOLVER:
   STAGE1:
@@ -40,8 +41,8 @@ SOLVER:
     WARMUP_METHOD: 'linear'
     WEIGHT_DECAY: 1e-4
     WEIGHT_DECAY_BIAS: 1e-4
-    MAX_EPOCHS: 120
-    CHECKPOINT_PERIOD: 120
+    MAX_EPOCHS: 240
+    CHECKPOINT_PERIOD: 240
     LOG_PERIOD: 10
     WARMUP_EPOCHS: 5
 
@@ -75,7 +76,7 @@ TEST:
   DISTANCE: 'cosine'
 
 DATASETS:
-  NAMES: ('lsvid')
-  ROOT_DIR: ('/home/Newdisk/luowenlong/Datasets/LS-VID/')
+  NAMES: ('ilidsvid')
+  ROOT_DIR: ('/DATACENTER1/chongyang.xiang/data/reid/iLIDS-VID')
 OUTPUT_DIR: 'output/ft/ls/ce_I2t_t2i_id_tri'
 

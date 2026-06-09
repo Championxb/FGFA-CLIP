@@ -1154,13 +1154,231 @@ class LSVID2(object):
         return tracklets, num_tracklets, num_pids, num_imgs_per_tracklet
 
 
+class Uniform(object):
+    """
+    MARS
+
+    Reference:
+    Zheng et al. MARS: A Video Benchmark for Large-Scale Person Re-identification. ECCV 2016.
+    
+    Dataset statistics:
+    # identities: 1261
+    # tracklets: 8298 (train) + 1980 (query) + 11310 (gallery)
+    # cameras: 6
+
+    Note: 
+    # gallery set must contain query set, otherwise 140 query imgs will not have ground truth.
+    # gallery imgs with label=-1 can be remove, which do not influence on final performance.
+
+    Args:
+        min_seq_len (int): tracklet with length shorter than this value will be discarded (default: 0).
+    """
+
+    def __init__(self, root=None, min_seq_len=0, split_id=0, *args, **kwargs):
+
+        root = '/DATACENTER1/chongyang.xiang/data/reid/'
+        self.root = root
+        self.dataset_dir = osp.join(self.root,'uniform_video')
+        self._check_before_run()
+        split_id = 89
+        train_dirs=[]
+        test_dirs=[]
+        ids=sorted(os.listdir(self.dataset_dir))
+        for id1 in ids:
+           
+            if int(id1)<split_id:
+                train_dirs.append(id1)
+            else:
+                test_dirs.append(id1)
+
+        self.sampling_type = split_id
+        self._check_before_run()
+
+
+
+        train, num_train_tracklets, num_train_pids, num_train_imgs = self._process_data(train_dirs,type="train")
+        query, num_query_tracklets, num_query_pids, num_query_imgs =  self._process_data(test_dirs,type="query")
+        gallery, num_gallery_tracklets, num_gallery_pids, num_gallery_imgs =self._process_data(test_dirs,type="gallery")
+
+        num_imgs_per_tracklet = num_train_imgs + num_gallery_imgs + num_query_imgs
+        min_num = np.min(num_imgs_per_tracklet)
+        max_num = np.max(num_imgs_per_tracklet)
+        avg_num = np.mean(num_imgs_per_tracklet)
+
+        num_total_pids = num_train_pids + num_gallery_pids
+        num_total_tracklets = num_train_tracklets + num_gallery_tracklets + num_query_tracklets
+
+        print("=> MARS loaded")
+        print("Dataset statistics:")
+        print("  ------------------------------")
+        print("  subset   | # ids | # tracklets")
+        print("  ------------------------------")
+        print("  train    | {:5d} | {:8d}".format(num_train_pids, num_train_tracklets))
+        print("  query    | {:5d} | {:8d}".format(num_query_pids, num_query_tracklets))
+        print("  gallery  | {:5d} | {:8d}".format(num_gallery_pids, num_gallery_tracklets))
+        print("  ------------------------------")
+        print("  total    | {:5d} | {:8d}".format(num_total_pids, num_total_tracklets))
+        print("  number of images per tracklet: {} ~ {}, average {:.1f}".format(min_num, max_num, avg_num))
+        print("  ------------------------------")
+
+        self.train = train
+        self.query = query
+        self.gallery = gallery
+
+        self.num_train_pids = num_train_pids
+        self.num_query_pids = num_query_pids
+        self.num_gallery_pids = num_gallery_pids
+        self.num_camera = 87
+
+    def _check_before_run(self):
+        """Check if all files are available before going deeper"""
+        if not osp.exists(self.root):
+            raise RuntimeError("'{}' is not available".format(self.root))
+        if not osp.exists(self.dataset_dir):
+            raise RuntimeError("'{}' is not available".format(self.dataset_dir))
+    def _get_names(self, fpath):
+        names = []
+        with open(fpath, 'r') as f:
+            for line in f:
+                new_line = line.rstrip()
+                names.append(new_line)
+        return names
+    def _process_data(self, dirnames, type="train"):
+        tracklets = []
+        num_imgs_per_tracklet = []
+        dirname2pid = {dirname:i for i, dirname in enumerate(dirnames)}
+        camname2camid = {}
+        cam_count=0
+        for dirname in sorted(dirnames):
+            
+            person_dir = osp.join(self.dataset_dir, dirname)
+            for cam_id in sorted(os.listdir(person_dir)):
+                if cam_id not in camname2camid:
+                    camname2camid[cam_id]=cam_count
+                    cam_count+=1
+        # print(camname2camid)
+        # print(dirname2pid)
+        if type == "train":
+            cam_count=0
+            for dirname in dirnames:
+                    person_dir = osp.join(self.dataset_dir, dirname)
+                    track={}
+                    for cam_id in os.listdir(person_dir):
+                        
+                        tracklet_path=os.path.join(person_dir,cam_id)
+                        img_names = sorted(glob.glob(osp.join(tracklet_path, '*.jpg')))
+                        for image in img_names:
+                            begin,end=image.split('_')[5:7]
+                            track[cam_id,begin]=end
+                    
+                        
+                    for cam_id in os.listdir(person_dir):
+                        tracklet_path=os.path.join(person_dir,cam_id)
+                        for everyKey in track:
+                            cam,b=everyKey
+                            if cam == cam_id:
+                                str='*'+b+'*.jpg' 
+                                
+                                img_names=glob.glob(osp.join(tracklet_path, str))
+                                
+                        # img_names = sorted(glob.glob(osp.join(tracklet_path, '*.jpg')))
+                                assert len(img_names) > 0
+                                img_names = tuple(img_names)
+                                pid = dirname2pid[dirname]
+                                cam_pid=camname2camid[cam_id]
+                                # print(img_names,pid,int(cam_id[1:]))
+                                if len(img_names)> 6:
+                                    tracklets.append((img_names, pid, cam_pid))
+                                    
+                                    num_imgs_per_tracklet.append(len(img_names))
+                            # print('train_camid',(pid,cam_id))
+                               
+                                #     print(img_names)
+        else:
+            for dirname in dirnames:
+                cam_count=0
+                person_dir = osp.join(self.dataset_dir, dirname)
+                # for cam_id in os.listdir(person_dir):
+                if type == "query":
+                    track={}
+                    cam_id=sorted(os.listdir(person_dir))[0]
+                     
+                    tracklet_path=os.path.join(person_dir,cam_id)
+                    for cam_id in os.listdir(person_dir):
+                        tracklet_path=os.path.join(person_dir,cam_id)
+                        img_names = sorted(glob.glob(osp.join(tracklet_path, '*.jpg')))
+                        for image in img_names:
+                            begin,end=image.split('_')[5:7]
+                            track[cam_id,begin]=end
+                    for cam_id in os.listdir(person_dir):
+                        tracklet_path=os.path.join(person_dir,cam_id)
+                        for everyKey in track:
+                            cam,b=everyKey
+                            # print(b)
+                            if cam == cam_id:
+                                str='*'+b+'*.jpg'
+                                img_names=glob.glob(osp.join(tracklet_path, str))
+                                assert len(img_names) > 0
+                                img_names = tuple(img_names)
+                                pid = dirname2pid[dirname]
+                                cam_pid=camname2camid[cam_id]
+                                if len(img_names)> 6:
+                                    tracklets.append((img_names, pid, cam_pid))
+                                    num_imgs_per_tracklet.append(len(img_names))
+                                # if len(img_names) ==2:
+
+                                    # print(img_names)
+                    # img_names = glob.glob(osp.join(tracklet_path, '*.jpg'))
+                    # assert len(img_names) > 0
+                    # img_names = tuple(img_names)
+                    # pid = dirname2pid[dirname]
+                    # tracklets.append((img_names, pid, int(cam_id[1:])))
+                    # num_imgs_per_tracklet.append(len(img_names)) 
+                if type == "gallery":  
+                    #query 默认第一个相机 gallery则是剩下的相机，可能有两个
+                    track={}    
+                    cam_ids=sorted(os.listdir(person_dir))[1:]
+                    # if cam_ids ==[]:
+                        # print(person_dir)
+
+                    for  cam_id in cam_ids:
+                        tracklet_path=os.path.join(person_dir,cam_id)
+                        for cam_id in os.listdir(person_dir):
+                            tracklet_path=os.path.join(person_dir,cam_id)
+                            img_names = sorted(glob.glob(osp.join(tracklet_path, '*.jpg')))
+                            for image in img_names:
+                                begin,end=image.split('_')[5:7]
+                                track[cam_id,begin]=end
+                        for cam_id in os.listdir(person_dir):
+                            tracklet_path=os.path.join(person_dir,cam_id)
+                            for everyKey in track:
+                                cam,b=everyKey
+                                if cam == cam_id:
+                                    str='*'+b+'*.jpg'
+                                    img_names=glob.glob(osp.join(tracklet_path, str))
+                            # img_names = sorted(glob.glob(osp.join(tracklet_path, '*.jpg')))
+                                    assert len(img_names) > 0
+                                    img_names = tuple(img_names)
+                                    pid = dirname2pid[dirname]
+                                    cam_pid=camname2camid[cam_id]
+                                    if len(img_names)> 6:
+                                        tracklets.append((img_names, pid, cam_pid))
+                                        
+                                        num_imgs_per_tracklet.append(len(img_names))
+                                    # if len(img_names) ==2:
+                                    #     print(img_names)
+        num_pids = len(dirnames)
+
+        return tracklets,  len(tracklets), num_pids, num_imgs_per_tracklet
+
 __factory = {
     'mars': Mars,
     'ilidsvid': iLIDSVID,
     'prid': PRID,
     'lsvid': LSVID,
     'duke': DukeMTMCVidReID,
-    'g2a': G2A
+    'g2a': G2A,
+    'uniform': Uniform
 }
 
 

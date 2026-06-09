@@ -180,7 +180,7 @@ def do_train_stage2(cfg,
                 cmc, mAP, ranks = test(model, query_loader, gallery_loader, use_gpu, cfg)
                 ptr = "mAP: {:.2%}".format(mAP)
                 if cmc[0] > best_rank_1:
-                    best_rank_1 = cmc[0]
+                    best_rank_1 = cmc[0]  
                     torch.save(model.state_dict(),
                                os.path.join(cfg.OUTPUT_DIR, cfg.MODEL.NAME + '_rank1_best.pth'))
                 if mAP > best_mAP:
